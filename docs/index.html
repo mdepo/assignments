@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>My Assignments</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #667080; --line: #e3e6ea;
+    --accent: #1d5fd1; --today: #c2410c; --today-bg: #fff4ec; --done: #9aa3ae; --ok: #15803d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --card: #1a1e24; --text: #e7eaee; --muted: #94a0ae; --line: #2a3038;
+      --accent: #6aa0ff; --today: #fb923c; --today-bg: #2a1d14; --done: #5d6672; --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  .updated { color: var(--muted); font-size: .85rem; }
+  h2 {
+    font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+    margin: 28px 0 8px;
+  }
+  .today-box {
+    background: var(--today-bg); border: 1px solid var(--line); border-left: 4px solid var(--today);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .today-box .big { font-size: 1.15rem; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.item {
+    display: flex; gap: 12px; align-items: flex-start; background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;
+  }
+  li.item input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--ok); flex: none; }
+  .body { flex: 1; min-width: 0; }
+  .title { font-weight: 600; color: var(--text); text-decoration: none; }
+  a.title:hover { color: var(--accent); }
+  .meta { color: var(--muted); font-size: .88rem; }
+  .when { flex: none; text-align: right; font-size: .88rem; color: var(--muted); white-space: nowrap; }
+  .when.today { color: var(--today); font-weight: 600; }
+  li.done .title, li.done .meta, li.done .when { color: var(--done); text-decoration: line-through; }
+  .empty { color: var(--muted); padding: 8px 2px; }
+  .note { color: var(--muted); font-size: .82rem; margin-top: 32px; }
+  form#login {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 24px; margin-top: 12vh;
+  }
+  form#login input[type=password] {
+    width: 100%; font: inherit; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); margin: 12px 0;
+  }
+  button {
+    font: inherit; padding: 9px 16px; border-radius: 8px; border: 0;
+    background: var(--accent); color: #fff; cursor: pointer;
+  }
+  button.link { background: none; color: var(--muted); padding: 0; font-size: .85rem; text-decoration: underline; }
+  .err { color: #dc2626; font-size: .9rem; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script>
+const PW_KEY = "canvasDashPw";
+const DONE_KEY = "canvasDashDone";
+const app = document.getElementById("app");
+
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function decrypt(blob, password) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: b64(blob.salt), iterations: blob.iter, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(blob.iv) }, key, b64(blob.data));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+function showLogin(msg = "") {
+  app.innerHTML = `
+    <form id="login">
+      <h1>My Assignments</h1>
+      <div class="meta">Enter your dashboard password.</div>
+      <input type="password" id="pw" autocomplete="current-password" autofocus>
+      <div class="err">${esc(msg)}</div>
+      <button type="submit">Open</button>
+    </form>`;
+  document.getElementById("login").onsubmit = e => {
+    e.preventDefault();
+    load(document.getElementById("pw").value, true);
+  };
+}
+
+async function load(password, remember) {
+  let blob;
+  try {
+    const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    blob = await r.json();
+  } catch {
+    app.innerHTML = `<p class="empty">No data yet. Run the GitHub Action once (Actions → Canvas reminders → Run workflow).</p>`;
+    return;
+  }
+  try {
+    const data = await decrypt(blob, password);
+    if (remember) localStorage.setItem(PW_KEY, password);
+    render(data);
+  } catch {
+    localStorage.removeItem(PW_KEY);
+    showLogin(remember ? "Wrong password." : "");
+  }
+}
+
+function dayKey(d, tz) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+function render(data) {
+  const tz = data.timezone || "America/New_York";
+  const done = new Set(JSON.parse(localStorage.getItem(DONE_KEY) || "[]"));
+  const now = new Date();
+  const todayK = dayKey(now, tz);
+  const tomorrowK = dayKey(new Date(now.getTime() + 864e5), tz);
+
+  const items = data.assignments.map(a => ({ ...a, d: new Date(a.due), k: dayKey(new Date(a.due), tz) }));
+  const today = items.filter(a => a.k === todayK);
+  const upcoming = items.filter(a => a.k > todayK);
+  const past = items.filter(a => a.k < todayK).reverse();
+
+  const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  const dateFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
+  const when = a => {
+    const t = a.allDay ? "" : timeFmt.format(a.d);
+    if (a.k === todayK) return t ? `Today ${t}` : "Today";
+    if (a.k === tomorrowK) return t ? `Tomorrow ${t}` : "Tomorrow";
+    return dateFmt.format(a.d) + (t ? ` · ${t}` : "");
+  };
+
+  const row = a => `
+    <li class="item ${done.has(a.id) ? "done" : ""}">
+      <input type="checkbox" data-id="${esc(a.id)}" ${done.has(a.id) ? "checked" : ""} aria-label="Mark done">
+      <div class="body">
+        ${a.url ? `<a class="title" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>`
+                : `<span class="title">${esc(a.title)}</span>`}
+        <div class="meta">${esc(a.course || "Canvas")}</div>
+      </div>
+      <div class="when ${a.k === todayK ? "today" : ""}">${esc(when(a))}</div>
+    </li>`;
+  const list = (arr, emptyMsg) => arr.length ? `<ul>${arr.map(row).join("")}</ul>` : `<p class="empty">${emptyMsg}</p>`;
+
+  const left = today.filter(a => !done.has(a.id)).length;
+  const updated = new Date(data.updated);
+
+  app.innerHTML = `
+    <header>
+      <h1>My Assignments</h1>
+      <span class="updated">Updated ${esc(dateFmt.format(updated))}, ${esc(timeFmt.format(updated))}</span>
+    </header>
+    <div class="today-box">
+      <div class="big">${today.length === 0 ? "Nothing due today 🎉"
+        : left === 0 ? "All done for today ✅"
+        : `${left} of ${today.length} due today still to do`}</div>
+      <div class="meta">${esc(new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" }).format(now))}</div>
+    </div>
+    <h2>Due today</h2>${list(today, "Nothing due today.")}
+    <h2>Next 2 weeks</h2>${list(upcoming, "Nothing coming up.")}
+    ${past.length ? `<h2>Recently due</h2>${list(past, "")}` : ""}
+    <p class="note">Checkmarks are saved on this device only. Canvas's calendar feed doesn't say what you've submitted, so check off items yourself.
+      <br><button class="link" id="logout">Forget password on this device</button></p>`;
+
+  app.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => {
+    cb.checked ? done.add(cb.dataset.id) : done.delete(cb.dataset.id);
+    localStorage.setItem(DONE_KEY, JSON.stringify([...done]));
+    render(data);
+  });
+  document.getElementById("logout").onclick = () => { localStorage.removeItem(PW_KEY); showLogin(); };
+}
+
+const saved = localStorage.getItem(PW_KEY);
+saved ? load(saved, false) : showLogin();
+</script>
+</body>
+</html>
