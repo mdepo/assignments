@@ -1,1 +1,57 @@
+name: Canvas reminders
+
+on:
+  schedule:
+    # 9 AM Eastern is 13:00 UTC in summer (EDT) and 14:00 UTC in winter (EST).
+    # Running at both is fine: the script only notifies once per day.
+    - cron: "0 13 * * *"
+    - cron: "0 14 * * *"
+    # Refresh the dashboard a few more times during the day (no notification).
+    - cron: "0 18,22,2 * * *"
+  workflow_dispatch:
+    inputs:
+      notify:
+        description: "Send a notification now? (always / never / auto)"
+        default: "always"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: canvas-reminders
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Fetch Canvas assignments and notify
+        env:
+          CANVAS_ICS_URL: ${{ secrets.CANVAS_ICS_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+          DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          NOTIFY: ${{ github.event.inputs.notify || 'auto' }}
+          NOTIFY_HOUR: "9"
+        run: python fetch_assignments.py
+
+      - name: Save dashboard data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add docs/data.json state.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Update assignments"
+            git push
+          fi
 
