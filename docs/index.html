@@ -18,8 +18,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <!-- When app.css or app.js changes, raise the number here and in sw.js. -->
-<link rel="stylesheet" href="app.css?v=3">
-<script src="app.js?v=3" defer></script>
+<link rel="stylesheet" href="app.css?v=4">
+<script src="app.js?v=4" defer></script>
 </head>
 <body>
 
@@ -44,7 +44,7 @@
 
 <!-- Password screen -->
 <section id="signin" hidden>
-  <div class="sky" aria-hidden="true"><svg class="scene"></svg><div class="view"></div></div>
+  <div class="sky" aria-hidden="true"><svg class="scene" preserveAspectRatio="xMidYMid slice"></svg><div class="view"></div></div>
   <form id="form">
     <h1>My assignments</h1>
     <p id="hello">Enter your dashboard password. This device will remember it.</p>
@@ -54,15 +54,15 @@
       <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" required aria-describedby="problem">
       <button type="button" id="reveal" aria-pressed="false">Show</button>
     </div>
-    <button class="btn" id="enter" type="submit">Open my list</button>
     <p id="problem" role="alert"></p>
+    <button class="btn" id="enter" type="submit">Open my list</button>
+    <button class="btn quiet" id="back" type="button" hidden>Back to my list</button>
     <details>
       <summary>Forgot your password?</summary>
       <ol>
-        <li>On GitHub, open <a class="repo" target="_blank" rel="noopener">your assignments repository</a>, then Settings, Secrets and variables, Actions.</li>
-        <li>Next to DASHBOARD_PASSWORD, tap the pencil and type a new password.</li>
-        <li>Open the Actions tab, choose Canvas reminders, and tap Run workflow.</li>
-        <li>Wait a minute, then enter the new password here.</li>
+        <li>Open <a data-page="/settings/secrets/actions" target="_blank" rel="noopener">your GitHub secrets</a>. Next to DASHBOARD_PASSWORD, tap the pencil, type a new password and save. Capital letters and spaces don't matter.</li>
+        <li>Open <a data-page="/actions/workflows/daily.yml" target="_blank" rel="noopener">Canvas reminders</a> and tap Run workflow, then the green button.</li>
+        <li>Come back and enter the new password here. This page opens by itself when it's ready, in about 2 minutes.</li>
       </ol>
     </details>
   </form>
@@ -72,7 +72,7 @@
 <div id="app" hidden>
   <div id="pull" aria-hidden="true"><svg class="icon"><use href="#i-down"/></svg><span>Pull to refresh</span></div>
   <header class="sky" id="sky">
-    <svg class="scene" aria-hidden="true"></svg>
+    <svg class="scene" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
     <div class="bar">
       <p id="date"></p>
       <button type="button" id="refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>

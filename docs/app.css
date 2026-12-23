@@ -296,8 +296,12 @@ dialog h2 { font-size: 1.625rem; font-weight: 780; }
 .secret input { width: 100%; min-height: 58px; padding: 14px 88px 14px 20px; border: 0; border-radius: 20px; background: var(--fill); font-size: max(1.0625rem, 16px); }
 .secret button { position: absolute; right: 7px; top: 7px; min-height: 44px; padding: 0 14px; color: var(--blue); font-weight: 650; }
 #signin .btn { width: 100%; min-height: 58px; margin-top: 12px; border-radius: 29px; font-size: 1.0625rem; }
-#problem { min-height: 1.5em; margin-top: 12px; font-weight: 600; }
+#problem { font-weight: 600; }
 #signin #problem { color: var(--late); }
+#problem:not(:empty) { margin: 12px 4px 4px; }
+#problem span { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; margin-top: 8px; font-weight: 500; color: var(--ink); }
+#problem b { font-weight: 500; }
+#problem .icon { width: 20px; height: 20px; margin-top: 2px; color: var(--blue); animation: spin 1.6s linear infinite; }
 #signin summary { padding: 11px 0; font-weight: 600; color: var(--blue); }
 #signin ol { padding-left: 1.3em; display: grid; gap: 8px; color: var(--soft); }
 
@@ -317,5 +321,5 @@ dialog h2 { font-size: 1.625rem; font-weight: 780; }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { transition: none !important; animation: none !important; }
-  .spin .icon, #pull.busy .icon { animation: spin 2s linear infinite !important; }
+  .spin .icon, #pull.busy .icon, #problem .icon { animation: spin 2s linear infinite !important; }
 }

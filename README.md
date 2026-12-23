@@ -43,7 +43,9 @@ Your calendar link has probably changed.
 
 1. Open [Settings > Secrets and variables > Actions](../../settings/secrets/actions).
 2. Next to `DASHBOARD_PASSWORD`, tap the pencil, type a new password and save.
-3. Check Canvas right now with the steps above. Each device then asks for the new password.
+3. Check Canvas right now with the steps above. The new password starts working about 2 minutes later.
+
+Capital letters and spaces don't matter. Every change makes each device ask for the new password once. Until then, a device that was already signed in keeps showing its last list.
 
 Anyone can download the encrypted list, so the password is what protects it. Use a long one, such as four random words.
 
