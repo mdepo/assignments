@@ -2,316 +2,157 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My assignments</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://ntfy.sh; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
+<meta name="theme-color" content="#2340d9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#24369f" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Assignments">
-<title>My Assignments</title>
-<style>
-  :root {
-    --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #667080; --line: #e3e6ea;
-    --accent: #1d5fd1; --today: #c2410c; --today-bg: #fff4ec; --done: #9aa3ae; --ok: #15803d;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #111418; --card: #1a1e24; --text: #e7eaee; --muted: #94a0ae; --line: #2a3038;
-      --accent: #6aa0ff; --today: #fb923c; --today-bg: #2a1d14; --done: #5d6672; --ok: #4ade80;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { overscroll-behavior-y: contain; } /* our own pull-to-refresh replaces the browser's */
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    padding-top: env(safe-area-inset-top);
-  }
-  main { max-width: 680px; margin: 0 auto; padding: 24px 16px 48px; transition: transform .2s ease; }
-  main.pulling { transition: none; }
-
-  /* Pull-to-refresh indicator */
-  #ptr {
-    position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 8px);
-    display: flex; justify-content: center; pointer-events: none; z-index: 10;
-    opacity: 0; transform: translateY(-40px); transition: opacity .2s, transform .2s;
-  }
-  #ptr.pulling { transition: none; }
-  #ptr .pill {
-    display: flex; align-items: center; gap: 8px; background: var(--card); color: var(--muted);
-    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .85rem;
-    box-shadow: 0 2px 10px rgba(0,0,0,.08);
-  }
-  #ptr .icon { width: 16px; height: 16px; transition: transform .15s; }
-  #ptr.ready .icon { transform: rotate(180deg); }
-  #ptr.loading .icon { animation: spin .8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .header-right { display: flex; align-items: center; gap: 10px; }
-  button.icon-btn {
-    background: none; color: var(--muted); padding: 4px; border-radius: 6px; line-height: 0;
-  }
-  button.icon-btn:hover { color: var(--accent); }
-  button.icon-btn svg { width: 18px; height: 18px; }
-  button.icon-btn.spinning svg { animation: spin .8s linear infinite; }
-  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 20px; }
-  h1 { font-size: 1.5rem; margin: 0; }
-  .updated { color: var(--muted); font-size: .85rem; }
-  h2 {
-    font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
-    margin: 28px 0 8px;
-  }
-  .today-box {
-    background: var(--today-bg); border: 1px solid var(--line); border-left: 4px solid var(--today);
-    border-radius: 10px; padding: 14px 16px;
-  }
-  .today-box .big { font-size: 1.15rem; font-weight: 600; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  li.item {
-    display: flex; gap: 12px; align-items: flex-start; background: var(--card);
-    border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;
-  }
-  li.item input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--ok); flex: none; }
-  .body { flex: 1; min-width: 0; }
-  .title { font-weight: 600; color: var(--text); text-decoration: none; }
-  a.title:hover { color: var(--accent); }
-  .meta { color: var(--muted); font-size: .88rem; }
-  .when { flex: none; text-align: right; font-size: .88rem; color: var(--muted); white-space: nowrap; }
-  .when.today { color: var(--today); font-weight: 600; }
-  li.done .title, li.done .meta, li.done .when { color: var(--done); text-decoration: line-through; }
-  .empty { color: var(--muted); padding: 8px 2px; }
-  .note { color: var(--muted); font-size: .82rem; margin-top: 32px; }
-  form#login {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 24px; margin-top: 12vh;
-  }
-  form#login input[type=password] {
-    width: 100%; font: inherit; padding: 10px 12px; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--bg); color: var(--text); margin: 12px 0;
-  }
-  button {
-    font: inherit; padding: 9px 16px; border-radius: 8px; border: 0;
-    background: var(--accent); color: #fff; cursor: pointer;
-  }
-  button.link { background: none; color: var(--muted); padding: 0; font-size: .85rem; text-decoration: underline; }
-  .err { color: #dc2626; font-size: .9rem; min-height: 1.2em; }
-</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<!-- When app.css or app.js changes, raise the number here and in sw.js. -->
+<link rel="stylesheet" href="app.css?v=2">
+<script src="app.js?v=2" defer></script>
 </head>
 <body>
-<div id="ptr" aria-live="polite">
-  <div class="pill">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
-    <span class="label">Pull to refresh</span>
-  </div>
-</div>
-<main id="app"></main>
 
-<script>
-const PW_KEY = "canvasDashPw";
-const DONE_KEY = "canvasDashDone";
-const app = document.getElementById("app");
-const ptr = document.getElementById("ptr");
-const ptrLabel = ptr.querySelector(".label");
-const ptrIcon = ptr.querySelector(".icon");
-const ARROW = '<path d="M12 5v14M5 12l7 7 7-7"/>';
-const SPINNER = '<path d="M21 12a9 9 0 1 1-6.2-8.56"/>';
-let currentPassword = null;   // set once the dashboard is unlocked
-let lastUpdated = null;
+<svg width="0" height="0" hidden>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6"/><path d="M20 3.6v5h-5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10.5h16M8.5 3v4M15.5 3v4"/></symbol>
+</svg>
 
-const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+<noscript>This page needs JavaScript to open your list.</noscript>
+<div id="strip" aria-hidden="true"></div>
 
-async function decrypt(blob, password) {
-  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: b64(blob.salt), iterations: blob.iter, hash: "SHA-256" },
-    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(blob.iv) }, key, b64(blob.data));
-  return JSON.parse(new TextDecoder().decode(plain));
-}
-
-function showLogin(msg = "") {
-  app.innerHTML = `
-    <form id="login">
-      <h1>My Assignments</h1>
-      <div class="meta">Enter your dashboard password.</div>
-      <input type="password" id="pw" autocomplete="current-password" autofocus>
-      <div class="err">${esc(msg)}</div>
-      <button type="submit">Open</button>
-    </form>`;
-  document.getElementById("login").onsubmit = e => {
-    e.preventDefault();
-    load(document.getElementById("pw").value, true);
-  };
-}
-
-async function load(password, remember) {
-  let blob;
-  try {
-    const r = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
-    if (!r.ok) throw new Error();
-    blob = await r.json();
-  } catch {
-    app.innerHTML = `<p class="empty">No data yet. Run the GitHub Action once (Actions \u2192 Canvas reminders \u2192 Run workflow).</p>`;
-    return;
-  }
-  try {
-    const data = await decrypt(blob, password);
-    if (remember) localStorage.setItem(PW_KEY, password);
-    currentPassword = password;
-    lastUpdated = data.updated;
-    render(data);
-  } catch {
-    localStorage.removeItem(PW_KEY);
-    showLogin(remember ? "Wrong password." : "");
-  }
-}
-
-function dayKey(d, tz) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-}
-
-function render(data) {
-  const tz = data.timezone || "America/New_York";
-  const done = new Set(JSON.parse(localStorage.getItem(DONE_KEY) || "[]"));
-  const now = new Date();
-  const todayK = dayKey(now, tz);
-  const tomorrowK = dayKey(new Date(now.getTime() + 864e5), tz);
-
-  const items = data.assignments.map(a => ({ ...a, d: new Date(a.due), k: dayKey(new Date(a.due), tz) }));
-  const today = items.filter(a => a.k === todayK);
-  const upcoming = items.filter(a => a.k > todayK);
-  const past = items.filter(a => a.k < todayK).reverse();
-
-  const timeFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
-  const dateFmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric" });
-  const when = a => {
-    const t = a.allDay ? "" : timeFmt.format(a.d);
-    if (a.k === todayK) return t ? `Today ${t}` : "Today";
-    if (a.k === tomorrowK) return t ? `Tomorrow ${t}` : "Tomorrow";
-    return dateFmt.format(a.d) + (t ? ` \u00b7 ${t}` : "");
-  };
-
-  const row = a => `
-    <li class="item ${done.has(a.id) ? "done" : ""}">
-      <input type="checkbox" data-id="${esc(a.id)}" ${done.has(a.id) ? "checked" : ""} aria-label="Mark done">
-      <div class="body">
-        ${a.url ? `<a class="title" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>`
-                : `<span class="title">${esc(a.title)}</span>`}
-        <div class="meta">${esc(a.course || "Canvas")}</div>
-      </div>
-      <div class="when ${a.k === todayK ? "today" : ""}">${esc(when(a))}</div>
-    </li>`;
-  const list = (arr, emptyMsg) => arr.length ? `<ul>${arr.map(row).join("")}</ul>` : `<p class="empty">${emptyMsg}</p>`;
-
-  const left = today.filter(a => !done.has(a.id)).length;
-  const updated = new Date(data.updated);
-
-  app.innerHTML = `
-    <header>
-      <h1>My Assignments</h1>
-      <div class="header-right">
-        <span class="updated">Updated ${esc(dateFmt.format(updated))}, ${esc(timeFmt.format(updated))}</span>
-        <button class="icon-btn" id="refreshBtn" title="Refresh" aria-label="Refresh">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
-        </button>
-      </div>
-    </header>
-    <div class="today-box">
-      <div class="big">${today.length === 0 ? "Nothing due today \ud83c\udf89"
-        : left === 0 ? "All done for today \u2705"
-        : `${left} of ${today.length} due today still to do`}</div>
-      <div class="meta">${esc(new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" }).format(now))}</div>
+<!-- Password screen -->
+<section id="signin" hidden>
+  <form class="wrap" id="form">
+    <img src="icon-192.png" alt="" width="84" height="84">
+    <h1>My assignments</h1>
+    <p id="hello">Enter your dashboard password. This device will remember it.</p>
+    <input type="text" name="username" value="assignments" autocomplete="username" hidden>
+    <label for="password">Password</label>
+    <div class="secret">
+      <input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" required aria-describedby="problem">
+      <button type="button" id="reveal" aria-pressed="false">Show</button>
     </div>
-    <h2>Due today</h2>${list(today, "Nothing due today.")}
-    <h2>Next 2 weeks</h2>${list(upcoming, "Nothing coming up.")}
-    ${past.length ? `<h2>Recently due</h2>${list(past, "")}` : ""}
-    <p class="note">Checkmarks are saved on this device only. Canvas's calendar feed doesn't say what you've submitted, so check off items yourself.
-      <br><button class="link" id="logout">Forget password on this device</button></p>`;
+    <button class="btn" id="enter" type="submit">Open my list</button>
+    <p id="problem" role="alert"></p>
+    <details>
+      <summary>Forgot your password?</summary>
+      <ol>
+        <li>On GitHub, open <a class="repo" target="_blank" rel="noopener">your assignments repository</a>, then Settings, Secrets and variables, Actions.</li>
+        <li>Next to DASHBOARD_PASSWORD, tap the pencil and type a new password.</li>
+        <li>Open the Actions tab, choose Canvas reminders, and tap Run workflow.</li>
+        <li>Wait a minute, then enter the new password here.</li>
+      </ol>
+    </details>
+  </form>
+</section>
 
-  app.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => {
-    cb.checked ? done.add(cb.dataset.id) : done.delete(cb.dataset.id);
-    localStorage.setItem(DONE_KEY, JSON.stringify([...done]));
-    render(data);
-  });
-  document.getElementById("logout").onclick = () => {
-    localStorage.removeItem(PW_KEY); currentPassword = null; showLogin();
-  };
-  const btn = document.getElementById("refreshBtn");
-  btn.onclick = async () => {
-    btn.classList.add("spinning");
-    await refresh();
-    btn.classList.remove("spinning");
-  };
-}
+<!-- The list -->
+<div id="app" hidden>
+  <header class="band">
+    <div id="pull" aria-hidden="true"><svg class="icon"><use href="#i-down"/></svg><span>Pull to refresh</span></div>
+    <div class="wrap">
+      <div class="bar">
+        <p id="date"></p>
+        <button type="button" id="refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+        <button type="button" id="gear" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+      </div>
+      <div class="cols">
+        <div>
+          <h1 id="headline"></h1>
+          <p id="next"></p>
+        </div>
+        <div id="week" role="group" aria-label="The next 7 days"></div>
+      </div>
+    </div>
+  </header>
+  <div id="notice"></div>
+  <main class="wrap">
+    <div id="classes" role="group" aria-label="Show one class" hidden></div>
+    <div id="list"></div>
+    <p id="foot"></p>
+  </main>
+</div>
 
-// ---------- Refresh ----------
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="top">
+    <h2 id="settings-title">Settings</h2>
+    <button type="button" id="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <section id="set-reminder">
+    <h3>Daily reminder</h3>
+    <p id="when"></p>
+    <div class="copy"><code id="channel"></code><button type="button" class="btn quiet" id="copy">Copy</button></div>
+    <p>This is your private channel in the ntfy app. Anyone who has the name can read your reminders, so keep it to yourself.</p>
+    <div class="row"><button type="button" class="btn quiet" id="again">Set up or test a phone</button></div>
+  </section>
+  <section>
+    <h3>Canvas</h3>
+    <p id="checked"></p>
+    <p>New work shows up on its own, usually within a few hours. In a hurry? Open the check page, tap Run workflow, then the green button. Wait a minute, then refresh here.</p>
+    <div class="row"><a class="btn quiet" id="run" target="_blank" rel="noopener">Open the check page</a></div>
+  </section>
+  <section>
+    <h3>Good to know</h3>
+    <p>Canvas doesn't share what you've submitted, so check things off here yourself.</p>
+    <p>Checkmarks stay on this device. The reminder can't see them, so it lists everything due that day.</p>
+    <p>If something is due by <span id="early"></span>, you're told the morning before.</p>
+  </section>
+  <section id="set-home">
+    <h3>Put this on your Home Screen</h3>
+    <p id="how"></p>
+  </section>
+  <section>
+    <h3>Lock this device</h3>
+    <p>The next person to open this page here will need the password. Your list and checkmarks are kept.</p>
+    <div class="row"><button type="button" class="btn quiet" id="lock">Lock</button></div>
+  </section>
+</dialog>
 
-let refreshing = false;
-async function refresh() {
-  if (!currentPassword || refreshing) return;
-  refreshing = true;
-  const before = lastUpdated;
-  const minSpin = new Promise(r => setTimeout(r, 600)); // keep the spinner visible long enough to notice
-  await Promise.all([load(currentPassword, false), minSpin]);
-  refreshing = false;
-  flash(lastUpdated && lastUpdated !== before ? "Updated \u2713" : "Already up to date");
-}
+<div id="toast" role="status"></div>
 
-function setPtr(state, label, pull = 0) {
-  ptr.className = state;
-  ptrLabel.textContent = label;
-  ptrIcon.innerHTML = state.includes("loading") ? SPINNER : ARROW;
-  const shown = state !== "";
-  ptr.style.opacity = shown ? Math.min(1, pull / 60 || 1) : 0;
-  ptr.style.transform = shown ? `translateY(${state.includes("pulling") ? Math.min(pull, 80) - 40 : 0}px)` : "translateY(-40px)";
-}
+<template id="empty">
+  <div class="empty">
+    <svg viewBox="0 0 340 208" aria-hidden="true">
+      <path d="M30 182h274l-26 18H58z" fill="var(--line)"/>
+      <path d="M36 38q0-8 8-8h252q8 0 8 8v138q0 8-8 8H44q-8 0-8-8z" fill="var(--field-deep)"/>
+      <path d="M46 40c40-9 92-8 124 8v128c-32-15-84-16-124-7z" fill="#fff"/>
+      <path d="M294 40c-40-9-92-8-124 8v128c32-15 84-16 124-7z" fill="#ecebe4"/>
+      <path d="M170 48v128" stroke="#cfcdc2" stroke-width="3"/>
+      <g fill="none" stroke-linecap="round">
+        <path d="M86 98c18-2 38-1 58 5" stroke="#ffe04a" stroke-width="18"/>
+        <path d="M86 66c20-2 44-1 60 5M86 98c18-2 38-1 58 5M86 130c16-2 30-1 44 2" stroke="#b9bdcb" stroke-width="6"/>
+      </g>
+      <g fill="#2340d9"><circle cx="66" cy="68" r="9"/><circle cx="66" cy="100" r="9"/><circle cx="66" cy="132" r="9"/></g>
+      <path d="M62 68l3 3 6-6M62 100l3 3 6-6M62 132l3 3 6-6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M200 100l22 23 44-52" fill="none" stroke="#2340d9" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+      <g transform="rotate(-24 250 168)">
+        <path d="M196 163l-15 5 15 7z" fill="#e2bd1c"/>
+        <path d="M194 158h12v20h-12z" fill="#14161f"/>
+        <path d="M206 156h74v24h-74z" fill="#ffe04a"/>
+        <path d="M206 169h74v11h-74z" fill="#e2bd1c"/>
+        <path d="M280 153h40q6 0 6 6v18q0 6-6 6h-40z" fill="#14161f"/>
+        <path d="M284 157h34q4 0 4 4v3h-38z" fill="#3a3e52"/>
+      </g>
+    </svg>
+    <h2>You're all caught up</h2>
+    <p>When a professor posts something new on Canvas, it appears here on its own.</p>
+  </div>
+</template>
 
-function flash(msg) {
-  setPtr("done", msg);
-  setTimeout(() => setPtr("", "Pull to refresh"), 1400);
-}
-
-// Pull-to-refresh: drag down from the top of the page.
-const THRESHOLD = 70;
-let startY = null, pull = 0;
-window.addEventListener("touchstart", e => {
-  if (!currentPassword || refreshing || window.scrollY > 0 || e.touches.length !== 1) return;
-  startY = e.touches[0].clientY; pull = 0;
-}, { passive: true });
-
-window.addEventListener("touchmove", e => {
-  if (startY === null) return;
-  const dy = e.touches[0].clientY - startY;
-  if (dy <= 0) { pull = 0; app.style.transform = ""; setPtr("", "Pull to refresh"); return; }
-  e.preventDefault();                        // stop the page from scrolling/bouncing while pulling
-  pull = Math.min(dy * 0.5, 110);            // resistance so it feels elastic
-  app.classList.add("pulling");
-  app.style.transform = `translateY(${pull}px)`;
-  const ready = pull >= THRESHOLD;
-  setPtr(ready ? "pulling ready" : "pulling", ready ? "Release to refresh" : "Pull to refresh", pull);
-}, { passive: false });
-
-window.addEventListener("touchend", async () => {
-  if (startY === null) return;
-  startY = null;
-  app.classList.remove("pulling");
-  app.style.transform = "";
-  if (pull >= THRESHOLD) {
-    setPtr("loading", "Refreshing\u2026");
-    await refresh();
-  } else {
-    setPtr("", "Pull to refresh");
-  }
-  pull = 0;
-});
-
-// Also refresh quietly whenever you come back to the app.
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && currentPassword && !refreshing) load(currentPassword, false);
-});
-
-const saved = localStorage.getItem(PW_KEY);
-saved ? load(saved, false) : showLogin();
-</script>
 </body>
 </html>
