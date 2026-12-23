@@ -22,8 +22,9 @@ let done = {};           // what you checked off: id -> when, in seconds. Only o
 let filter = null;       // class code, or null for all
 let offline = false;
 let lastLoad = 0;
+let arrived = false;     // the list has made its entrance
 let phone = "";          // "setup" when asked for in Settings, "connected" once the test arrived
-const opened = new Set();     // rows showing their details
+const opened = new Set();     // folded parts that are open
 const keepShown = new Set();  // checked off just now, so they stay where they are
 
 /* ---------- Small helpers ---------- */
@@ -60,30 +61,38 @@ function h(tag, props, ...children) {
   return el;
 }
 
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  svg.setAttribute("class", "icon");
-  svg.setAttribute("aria-hidden", "true");
-  use.setAttribute("href", "#i-" + name);
-  svg.append(use);
-  return svg;
+/** The same for drawings. */
+function s(tag, props, ...children) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(props || {})) if (value != null) el.setAttribute(name, value);
+  el.append(...children.flat(Infinity).filter(child => child != null && child !== false && child !== ""));
+  return el;
+}
+const icon = name => s("svg", { class: "icon", "aria-hidden": "true" }, s("use", { href: "#i-" + name }));
+
+/** Run something that redraws the page, then put the focus back where it was. */
+function keepFocus(draw) {
+  const id = document.activeElement && document.activeElement.id;
+  draw();
+  if (id && $(id) && document.activeElement !== $(id)) $(id).focus({ preventScroll: true });
 }
 
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const clip = (text, max) => text.length <= max ? text : text.slice(0, max - 1).replace(/\s+\S*$/, "") + "\u2026";
 
+const toastBox = $("toast");
 let toastTimer;
 function toast(text, label, action) {
-  const box = $("toast");
+  const box = toastBox;
+  (document.querySelector("dialog[open]") || document.body).append(box);   // an open panel would cover it
   box.replaceChildren(h("span", null, text),
     label ? h("button", { type: "button", onclick: () => { hideToast(); action(); } }, label) : "");
   box.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, label ? 7000 : Math.max(3200, text.length * 80));
 }
-function hideToast() { $("toast").classList.remove("show"); }
+function hideToast() { toastBox.classList.remove("show"); }
 
 /* ---------- Dates, always in the school's time zone ---------- */
 
@@ -129,6 +138,12 @@ function ago(moment) {
   return `${relativeDay(dayOf(moment))} at ${sayTime(moment)}`;
 }
 const checkedAt = () => new Date(data.checked || data.updated);
+/** The time of day as a number: 14.5 is 2:30 PM */
+function hourOf(moment) {
+  const part = {};
+  for (const { type, value } of format({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, zone()).formatToParts(moment)) part[type] = Number(value);
+  return part.hour + part.minute / 60;
+}
 const reminderHour = () => data.hour ?? 9;
 const hourText = hour => `${hour % 12 || 12}:00\u00a0${hour % 24 < 12 ? "AM" : "PM"}`;
 
@@ -219,6 +234,7 @@ function takeIn() {
   store.set("done", done);
 }
 
+let marks = [];   // when things are due today
 let refreshing = null;
 function refresh(tell) {
   refreshing = refreshing || loadNewest().finally(() => { refreshing = null; });
@@ -260,18 +276,21 @@ async function loadNewest() {
 function show(view) {
   $("signin").hidden = view !== "signin";
   $("app").hidden = view !== "app";
+  fitSky();
 }
 
 function render() {
   if (!data) return;
-  const focused = document.activeElement && document.activeElement.id;
   show("app");
-  drawTop();
-  drawNotice();
-  drawClasses();
-  drawList();
-  drawFoot();
-  if (focused && $(focused) && document.activeElement !== $(focused)) $(focused).focus({ preventScroll: true });
+  $("list").classList.toggle("arrive", !arrived);
+  arrived = true;
+  keepFocus(() => {
+    drawTop();
+    drawNotice();
+    drawClasses();
+    drawList();
+    drawFoot();
+  });
 }
 
 const work = () => items.filter(item => item.kind === "assignment");
@@ -288,10 +307,10 @@ function drawTop() {
   $("headline").textContent = left ? `${left} due today`
     : missed ? "Nothing more due today"
     : todays.length ? "All done for today" : "Nothing due today";
-  $("next").hidden = !next && !items.some(item => item.day >= day);   // the empty picture says it instead
   $("next").textContent = next
-    ? `Next: ${clip(next.title, 70)}, ${next.day === day ? "" : relativeDay(next.day) + " at "}${sayTime(next.at)}`
-    : "Nothing else is coming up.";
+    ? `Next: ${clip(next.title, 46)}, ${next.day === day ? "" : relativeDay(next.day) + " at "}${sayTime(next.at)}`
+    : (recentWork().some(item => !isDone(item)) ? "Nothing is coming up." : "You're all caught up.")
+      + " New work from Canvas appears here on its own.";
 
   const days = Array.from({ length: 7 }, (_, n) => shift(day, n));
   const byDay = days.map(d => work().filter(item => item.day === d));
@@ -301,11 +320,150 @@ function drawTop() {
     const finished = byDay[n].length > 0 && byDay[n].every(isDone);
     const label = `${longDay(d)}: ${due ? due + " due" : finished ? "all done" : "nothing due"}`;
     const inside = [h("span", null, sayDay(d, { weekday: "short" })), h("b", null, String(Number(d.slice(8)))),
-      due ? h("i", null, String(due)) : finished ? h("i", { class: "clear" }, icon("check")) : ""];
+      h("em", null, due > 3 ? String(due) : due ? Array.from({ length: due }, () => h("i")) : finished ? icon("check") : "")];
     return byDay[n].length
       ? h("button", { type: "button", id: "week-" + d, class: n ? "" : "now", "aria-label": label, onclick: () => jumpTo(d) }, inside)
       : h("div", { class: n ? "" : "now", role: "img", "aria-label": label }, inside);
   }));
+
+  // One mark on the sky for each time something is due today.
+  const times = new Map();
+  for (const item of todays) times.set(+item.at, [...(times.get(+item.at) || []), item]);
+  marks = [...times].map(([at, list]) => ({
+    hour: hourOf(at) || 24, label: sayTime(at).replace(":00", ""),
+    state: list.every(isDone) ? "done" : at > Date.now() ? "due" : "missed",
+  }));
+  $("sky").classList.toggle("calm", !marks.length);
+  $("app").classList.toggle("empty", !items.length);
+  drawSky($("sky"), marks);
+}
+
+/* ---------- The sky: what time it is, and when things are due ---------- */
+
+// hour, then five colours: top of the sky, behind the words, at the horizon, water, deep water
+const SKY = [
+  [0, 0x050a1c, 0x0c1a40, 0x2b4684, 0x0f2048, 0x060d24],
+  [5, 0x070e26, 0x13234f, 0x3a5796, 0x14284f, 0x080f28],
+  [6.2, 0x1b3a7c, 0x55588f, 0xffb58c, 0x3f5a94, 0x182a58],
+  [7.5, 0x0f50b4, 0x2466c4, 0xffe3bd, 0x2a6dba, 0x10448c],
+  [10, 0x0a50c0, 0x1668d8, 0xa6e0ff, 0x146ac8, 0x0a4796],
+  [15.5, 0x0a50c0, 0x1668d8, 0xa6e0ff, 0x146ac8, 0x0a4796],
+  [17, 0x174a9e, 0x3a68b4, 0xffd596, 0x2c5f9f, 0x153c74],
+  [18, 0x262f74, 0x99456f, 0xffa565, 0x5b3d73, 0x241f4c],
+  [19.2, 0x121b49, 0x363a78, 0xc56f80, 0x262b5e, 0x0f1439],
+  [20.5, 0x070e28, 0x12234f, 0x35528f, 0x10204a, 0x070f28],
+  [24, 0x050a1c, 0x0c1a40, 0x2b4684, 0x0f2048, 0x060d24],
+];
+// left and down in percent, size. The first ones sit beside the words, the others below them.
+const STARS = [[[57, 9, 1], [63, 31, .8], [69, 5, .9], [97, 6, .8], [92, 80, 1.1], [96, 95, .8], [87, 97, .9]],
+  [[7, 18, 1], [15, 58, .8], [27, 30, 1.2], [38, 64, .7], [46, 14, .9], [55, 46, 1.1], [63, 70, .8], [70, 20, 1], [93, 34, .9], [88, 74, .7]]];
+
+const blend = (a, b, t) => "#" + [16, 8, 0].map(bit =>
+  Math.round((a >> bit & 255) * (1 - t) + (b >> bit & 255) * t).toString(16).padStart(2, "0")).join("");
+
+function skyAt(hour) {
+  const n = Math.max(1, SKY.findIndex(row => row[0] > hour));
+  const from = SKY[n - 1], to = SKY[n];
+  return from.slice(1).map((colour, i) => blend(colour, to[i + 1], (hour - from[0]) / (to[0] - from[0])));
+}
+
+/** The sun climbs from 6 AM, crosses the horizon at 6 PM and is deepest at midnight. */
+function drawSky(box, due = []) {
+  const scene = box.querySelector(".scene"), view = box.querySelector(".view");
+  const w = box.clientWidth, tall = box.clientHeight, top = view.offsetTop, room = view.offsetHeight;
+  if (!w) return;
+  const hour = hourOf(new Date());
+  const sign = [w, tall, top, room, Math.floor(hour * 30), JSON.stringify(due)].join();
+  if (scene.dataset.sign === sign) return;   // still the same picture
+  scene.dataset.sign = sign;
+
+  const [high, middle, low, water, deep] = skyAt(hour);
+  const clock = $("strip").offsetHeight;   // the part of the sky under the phone's own clock
+  const day = hour >= 6 && hour < 18.4;
+  const dark = Math.min(1, Math.max(0, (Math.abs(hour - 12) - 6.6) / 1.4));   // 0 by day, 1 at night
+  const sea = Math.round(top + room * (due.length ? .58 : .7));
+  const rise = Math.min(sea - top - (due.length ? 38 : 30), 130), dip = Math.min(top + room - sea - 14, rise);
+  const place = at => {
+    const t = Math.max(6, at), height = Math.sin(Math.PI * (t - 6) / 12);
+    return [28 + (w - 60) * (t - 6) / 18, sea - height * (height > 0 ? rise : dip)];
+  };
+  const id = name => (box.id || "in") + "-" + name, paint = name => `url(#${id(name)})`;
+  const stops = (...list) => list.map(([offset, colour, opacity]) => s("stop", { offset, "stop-color": colour, "stop-opacity": opacity }));
+
+  const [x, y] = place(hour);
+  const lamp = day ? [x, y] : [w * .77, top + 24];   // the sun, or the moon
+  const warm = day ? Math.min(1, Math.max(0, (sea - y) / 70)) : 0;
+  const sun = blend(0xffb14f, 0xfff0ad, warm);
+  const boat = lamp[0] < w / 2 ? w * .74 : w * .27;
+  const glints = [[9, 40], [18, 26], [28, 34], [39, 16], [50, 22]].filter(([down]) => sea + down < tall - 6);
+
+  const path = [];
+  for (let t = 6; t <= 24; t += .25) path.push([t, ...place(t)]);
+  const line = points => "M" + points.map(point => `${point[1].toFixed(1)} ${point[2].toFixed(1)}`).join("L");
+  const now = [hour, x, y];
+
+  scene.setAttribute("viewBox", `0 0 ${w} ${tall}`);
+  scene.replaceChildren(s("g", null,
+    s("defs", null,
+      s("linearGradient", { id: id("air"), gradientUnits: "userSpaceOnUse", x1: 0, y1: 0, x2: 0, y2: sea },
+        stops([0, high], [clock / sea, high], [Math.min(.85, Math.max(.45, (top + 6) / sea)), middle], [1, low])),
+      s("linearGradient", { id: id("water"), gradientUnits: "userSpaceOnUse", x1: 0, y1: sea, x2: 0, y2: Math.max(tall, sea + 60) },
+        stops([0, water], [1, deep])),
+      s("radialGradient", { id: id("glow") }, stops([0, day ? sun : "#dfe8ff", day ? .75 : .35], [.35, day ? sun : "#dfe8ff", day ? .22 : .12], [1, day ? sun : "#dfe8ff", 0]))),
+    s("rect", { width: w, height: sea + 1, fill: paint("air") }),
+    dark > 0 && s("g", { fill: "#fff", opacity: (dark * .9).toFixed(2) }, STARS.map((group, below) => group.map(([left, down, r]) =>
+      s("circle", { cx: w * left / 100, cy: below ? top + (sea - top) * down / 100 : top * down / 100, r })))),
+    (day || !due.length) && s("circle", { cx: lamp[0], cy: lamp[1], r: 52, fill: paint("glow") }),
+    day ? s("circle", { cx: x, cy: y, r: 17, fill: sun })
+      : !due.length && s("path", { d: "M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z", transform: `translate(${lamp[0] - 21} ${lamp[1] - 21}) scale(1.75)`, fill: "#fdf6da" }),
+    dark < 1 && s("g", { fill: "#fff", opacity: ((1 - dark) * .62).toFixed(2) },
+      [[.84, .34, .66], [.1, .46, .84]].slice(0, due.length ? 1 : 2).map(([left, up, size]) => s("path", {
+        d: "M8 24a9 9 0 0 1 1-18 14 14 0 0 1 27-3 11 11 0 0 1 16 8 7 7 0 0 1 0 13z",
+        transform: `translate(${w * left} ${sea - 26 - (sea - top) * up}) scale(${size})`,
+      }))),
+    s("rect", { y: sea, width: w, height: Math.max(0, tall - sea), fill: paint("water") }),
+    (day || !due.length) && s("g", { fill: day ? sun : "#e9efff", opacity: day ? .55 : .4 },
+      glints.map(([down, wide], n) => s("rect", { x: lamp[0] - wide / 2 + (n % 2 ? 5 : -4), y: sea + down, width: wide, height: 3, rx: 1.5 }))),
+    [22, 50, 86].map((down, n) => sea + down < tall && s("path", {
+      d: `M0 ${sea + down}q${w / 8} ${n % 2 ? 7 : -7} ${w / 4} 0t${w / 4} 0 ${w / 4} 0 ${w / 4} 0V${tall}H0z`, fill: deep, opacity: .34 })),
+    !due.length && s("g", { transform: `translate(${boat} ${sea + 7})` }, s("g", { class: "boat" },
+      s("path", { d: "M2-6V-50Q23-27 26-6z", fill: blend(0xffffff, 0xaebbe0, dark) }),
+      s("path", { d: "M-3-6V-42Q-17-21-20-6z", fill: blend(0xd7e6ff, 0x8393c4, dark) }),
+      s("path", { d: "M-25-2H29Q24 9 14 10H-11Q-21 9-25-2z", fill: blend(0xffffff, 0xc9d3ee, dark) }),
+      s("path", { d: "M-22 4H26Q22 9 14 10H-11Q-19 9-22 4z", fill: "#ffd84d" }))),
+    due.length > 0 && [
+      s("path", { d: line([now, ...path.filter(point => point[0] > hour)]), fill: "none", stroke: "#fff", "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": "0 8", opacity: .8 }),
+      hour > 6 && s("path", { d: line([...path.filter(point => point[0] < hour), now]), fill: "none", stroke: "#fff", "stroke-width": 3, "stroke-linecap": "round" }),
+      day ? s("circle", { cx: x, cy: y, r: 17, fill: sun, stroke: "#fff", "stroke-width": 3 })
+        : [s("circle", { cx: x, cy: y, r: 17, fill: "#fff", opacity: .25 }), s("circle", { cx: x, cy: y, r: 9, fill: "#fff" })],
+      dueMarks(due, place, w, [x, y], top - 4, top + room)]));
+  $("strip").style.background = high;
+}
+
+// The sky fits the screen, and runs under the clock when the phone lets it.
+function fitSky() {
+  document.documentElement.classList.toggle("under", $("strip").offsetHeight > 0);
+  if (!$("app").hidden) drawSky($("sky"), marks);
+  if (!$("signin").hidden) drawSky(document.querySelector("#signin .sky"));
+}
+
+/** A dot on the curve for each deadline, with its time where there is room. */
+function dueMarks(due, place, w, [nowX, nowY], ceiling, floor) {
+  const taken = [[nowX - 20, nowX + 20, nowY - 20, nowY + 20]];
+  const spots = due.map(mark => place(mark.hour));
+  for (const [x, y] of spots) taken.push([x - 10, x + 10, y - 10, y + 10]);
+  return due.map((mark, n) => {
+    const [x, y] = spots[n], wide = mark.label.length * 7.3 + 18;
+    const middle = Math.min(w - 10 - wide / 2, Math.max(10 + wide / 2, x));
+    const label = [y - 38, y + 15, nowY - 48].map(up => [middle - wide / 2, middle + wide / 2, up, up + 24])
+      .find(box => box[2] >= ceiling && box[3] <= floor && !taken.some(other => box[0] < other[1] && box[1] > other[0] && box[2] < other[3] && box[3] > other[2]));
+    if (label) taken.push(label);
+    return [
+      s("circle", { cx: x, cy: y, r: 8.5, fill: mark.state === "due" ? "#ffd84d" : "#fff", stroke: mark.state === "due" ? "#fff" : "#1a5bdc", "stroke-width": mark.state === "due" ? 3 : 0, opacity: mark.state === "missed" ? .6 : 1 }),
+      mark.state === "done" && s("path", { d: `M${x - 3.8} ${y + .3}l2.7 2.8 5-5.6`, fill: "none", stroke: "#1a5bdc", "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+      label && s("rect", { x: label[0], y: label[2], width: wide, height: 24, rx: 12, fill: "#04102e", opacity: .55 }),
+      label && s("text", { x: middle, y: label[2] + 16.6, "text-anchor": "middle" }, mark.label)];
+  });
 }
 
 function jumpTo(day) {
@@ -324,13 +482,13 @@ function drawClasses() {
   const choose = code => () => { filter = code; render(); };
   box.replaceChildren(...[null, ...codes].map(code => h("button", {
     type: "button", id: "class-" + (code || "all"), "aria-pressed": String(filter === code), onclick: choose(code),
-  }, code || "All classes")));
+  }, code && h("i", { class: tone(code) }), code || "All classes")));
 }
 
-/** Each class keeps one highlighter colour. */
-function colour(code) {
+/** Each class keeps one colour. */
+function tone(code) {
   const codes = [...new Set(items.map(item => item.code))].sort();
-  return "tag c" + (codes.indexOf(code) % 8);
+  return "c" + (codes.indexOf(code) % 8);
 }
 
 const inFilter = () => items.filter(item => !filter || item.code === filter);
@@ -359,11 +517,6 @@ function drawList() {
 
   const parts = near.map(group);
   if (recent.length) parts.splice(near.filter(d => daysUntil(d) <= 1).length, 0, turnedIn(recent));   // after today and tomorrow
-  if (!days.length) {
-    const empty = $("empty").content.cloneNode(true);
-    if (recent.some(item => !isDone(item))) empty.querySelector("h2").textContent = "Nothing coming up";
-    parts.push(empty);
-  }
   if (later.length) parts.push(fold("later-days", `Later (${ahead.filter(item => item.day >= later[0]).length})`, later.map(group)));
   if (past.length) parts.push(fold("past", `Past assignments (${past.length})`, h("ul", null, past.map(item => row(item, true)))));
   $("list").replaceChildren(...parts);
@@ -435,38 +588,101 @@ function row(item, withDay) {
   const isNew = fresh(item) && items.filter(fresh).length <= 8;
   const moved = item.moved && item.was && Date.now() - Date.parse(item.moved) < 3 * DAY;
   const wasDay = moved && dayOf(new Date(Date.parse(item.was) - 6e4));
-  const li = h("li", { class: "item" + (isDone(item) ? " done" : "") });
-  li.append(
+  return h("li", { class: `item ${tone(item.code)}${isDone(item) ? " done" : ""}`, id: "item-" + item.id },
     event ? h("span", { class: "dot" }, icon("calendar"))
       : h("input", {
         type: "checkbox", class: "tick", id: "tick-" + item.id, checked: isDone(item), "aria-label": `Done: ${item.title}`,
-        onchange(change) {
-          keepShown.add(item.id);
-          setDone(item.id, change.target.checked);
-          li.classList.toggle("done", isDone(item));
-          refreshText();
-        },
+        onchange: change => check(item, change.target.checked),
       }),
-    h("details", { open: opened.has(item.id), ontoggle: remember(item.id) },
-      h("summary", { id: "row-" + item.id }, h("div", { class: "line" },
-        h("h3", null, item.title),
-        h("div", { class: "meta" },
-          item.code && h("span", { class: colour(item.code) }, item.code),
-          h("span", { class: missed ? "late" : "", "data-time": withDay ? "" : item.id }, timeText(item, withDay)),
-          event && h("span", null, "Calendar event"),
-          !isDone(item) && (moved && wasDay !== item.day ? h("span", { class: "flag" }, `Moved from ${sayDay(wasDay)}`)
-            : isNew && h("span", { class: "flag" }, "New"))),
-        icon("down"))),
-      h("div", { class: "more" },
-        item.about && h("p", { class: "about" }, item.about),
-        h("p", null, [item.course, `${event ? "" : "Due "}${longDay(item.day)}${event && item.allDay ? "" : ` at ${sayTime(item.at)}`}`].filter(Boolean).join("\n")),
-        /^https:\/\//.test(item.url || "") && h("a", { class: "btn", href: item.url, target: "_blank", rel: "noopener" }, "Open in Canvas"))));
-  return li;
+    h("button", { type: "button", class: "open", id: "open-" + item.id, "aria-haspopup": "dialog", onclick: () => openDetail(item) },
+      h("span", { class: "title" }, item.title),
+      h("span", { class: "meta" },
+        item.code && h("span", { class: "code" }, item.code),
+        h("span", { class: missed ? "late" : "", "data-time": withDay ? "" : item.id }, timeText(item, withDay)),
+        event && h("span", null, "Calendar event"),
+        !isDone(item) && (moved && wasDay !== item.day ? h("span", { class: "flag" }, `Moved from ${sayDay(wasDay)}`)
+          : isNew && h("span", { class: "flag" }, "New"))),
+      icon("more")));
+}
+
+/** Check something off, or undo it. The row stays where it is until the next refresh. */
+function check(item, on) {
+  keepShown.add(item.id);
+  setDone(item.id, on);
+  const li = $("item-" + item.id);
+  if (li) {
+    li.classList.toggle("done", on);
+    li.querySelector(".tick").checked = on;
+  }
+  refreshText();
+}
+
+/* ---------- Panels ---------- */
+
+function openDetail(item) {
+  const event = item.kind === "event", panel = $("detail");
+  const wait = !event && !isDone(item) && item.day === today() ? soon(item.at) : "";
+  panel.className = tone(item.code);
+  panel.replaceChildren(
+    h("div", { class: "top" }, h("span", { class: "tag" }, item.code || "Canvas"),
+      h("button", { type: "button", class: "round", "aria-label": "Close", onclick: () => closePanel(panel) }, icon("close"))),
+    h("h2", { id: "detail-title", tabIndex: -1, autofocus: true }, item.title),
+    h("ul", { class: "facts" },
+      h("li", null, icon(event ? "calendar" : "clock"), h("p", null,
+        `${event ? "" : "Due "}${longDay(item.day)}${event && item.allDay ? "" : `, ${sayTime(item.at)}`}`, wait && h("small", null, wait))),
+      item.course && h("li", null, icon("class"), h("p", null, item.course))),
+    item.about && h("p", { class: "about" }, item.about),
+    h("div", { class: "row" },
+      /^https:\/\//.test(item.url || "") && h("a", { class: "btn", href: item.url, target: "_blank", rel: "noopener" }, "Open in Canvas"),
+      !event && h("button", {
+        type: "button", class: "btn quiet", id: "detail-done",
+        onclick() { check(item, !isDone(item)); closePanel(panel); },
+      }, isDone(item) ? "Mark not done" : "Mark done")));
+  panel.showModal();
+  panel.scrollTop = 0;
+}
+
+function closePanel(panel) {
+  if (calm.matches || panel.classList.contains("closing")) return panel.close();
+  panel.classList.add("closing");
+  panel.style.transform = "";
+  setTimeout(() => { panel.classList.remove("closing"); panel.close(); }, 200);
+}
+
+/** On a phone, a panel can also be pulled down to close it. */
+function letItSlide(panel) {
+  let start = null, moved = 0;
+  panel.addEventListener("touchstart", event => {
+    const touch = event.touches[0];
+    start = innerWidth <= 600 && event.touches.length === 1 && panel.scrollTop <= 0 ? { x: touch.clientX, y: touch.clientY } : null;
+    moved = 0;
+  }, { passive: true });
+  panel.addEventListener("touchmove", event => {
+    if (!start) return;
+    const down = event.touches[0].clientY - start.y;
+    if (!moved && (down < 0 || Math.abs(event.touches[0].clientX - start.x) > Math.max(8, down))) { start = null; return; }
+    if (down < 6 && !moved) return;
+    if (event.cancelable) event.preventDefault();
+    moved = Math.max(1, down);
+    panel.style.transform = `translateY(${moved}px)`;
+  }, { passive: false });
+  const letGo = () => {
+    if (!start) return;
+    start = null;
+    if (moved > 110) closePanel(panel); else panel.style.transform = "";
+  };
+  panel.addEventListener("touchend", letGo);
+  panel.addEventListener("touchcancel", () => { moved = 0; letGo(); });
+  panel.addEventListener("click", event => {   // a tap outside closes it
+    const box = panel.getBoundingClientRect();
+    if (event.target === panel && (event.clientY < box.top || event.clientY > box.bottom
+        || event.clientX < box.left || event.clientX > box.right)) closePanel(panel);
+  });
 }
 
 /** Update counts and times without rebuilding the list. */
 function refreshText() {
-  drawTop();
+  keepFocus(drawTop);
   drawFoot();
   for (const note of document.querySelectorAll('[id^="note-"]')) note.textContent = dayNote(note.id.slice(5));
   const open = recentWork().filter(item => !isDone(item)).length;
@@ -516,22 +732,22 @@ function drawNotice() {
   box.replaceChildren(make ? make() : "");
 }
 
-const card = (look, ...children) => h("section", { class: "note " + look }, h("div", { class: "wrap" }, children));
+const card = (look, ...children) => h("section", { class: "note " + look }, children);
 
 function canvasCard() {
-  return card("trouble", h("h2", null, "Canvas isn't answering"),
+  return card("", h("h2", null, "Canvas isn't answering"),
     h("p", null, `This list is from ${longDay(dayOf(checkedAt()))}. It often fixes itself. If it doesn't, your Canvas calendar link may have changed.`),
     repo && h("div", { class: "row" }, h("a", { class: "btn", href: repo + "#if-canvas-stops-answering", target: "_blank", rel: "noopener" }, "How to fix it")));
 }
 
 function quietCard() {
-  return card("trouble", h("h2", null, "This list may be out of date"),
+  return card("", h("h2", null, "This list may be out of date"),
     h("p", null, `Canvas was last checked ${ago(checkedAt())}. Open the check page, tap Run workflow, then the green button. Wait a minute, then refresh here.`),
     runPage && h("div", { class: "row" }, h("a", { class: "btn", href: runPage, target: "_blank", rel: "noopener" }, "Open the check page")));
 }
 
 function homeCard() {
-  return card("plainnote", h("h2", null, "Put this on your Home Screen"),
+  return card("", h("h2", null, "Put this on your Home Screen"),
     h("p", null, homeHelp()),
     h("div", { class: "row" }, h("button", { type: "button", class: "btn", id: "home-ok", onclick() { store.set("home", 1); drawNotice(); } }, "Got it")));
 }
@@ -598,7 +814,7 @@ function setupCard() {
       h("li", null, h("p", null, "Open the ", h("a", { href: app, target: "_blank", rel: "noopener" }, "ntfy app"), " and tap the + button.")),
       h("li", null, h("p", null, "Paste this as the topic name, then tap Subscribe."),
         h("div", { class: "copy" }, code,
-          h("button", { type: "button", class: "btn quiet", id: "setup-copy", onclick: () => copy(data.topic, code) }, "Copy"),
+          h("button", { type: "button", class: "btn quiet", id: "setup-copy", onclick: event => copy(data.topic, code, event.currentTarget) }, "Copy"),
           android && h("a", { class: "btn quiet", href: `ntfy://ntfy.sh/${data.topic}?display=Assignments` }, "Subscribe for me"))),
       h("li", null, h("p", null, "Try it: open the new topic in ntfy, tap the three dots at the top, then Send test notification. Then come back here."),
         h("div", { class: "row" }, h("button", {
@@ -636,10 +852,11 @@ function connectedCard() {
     }, "Got it")));
 }
 
-async function copy(text, shownIn) {
+async function copy(text, shownIn, button) {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Copied.");
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
   } catch {
     getSelection().selectAllChildren(shownIn);
     toast("Press and hold the name to copy it.");
@@ -669,12 +886,13 @@ function lock(reason) {
   first.drop("canvasDashPw");
   key = data = null;
   salt = phone = "";
-  if ($("settings").open) $("settings").close();
+  for (const panel of document.querySelectorAll("dialog[open]")) panel.close();
   $("notice").dataset.kind = "";
   $("notice").replaceChildren();
   $("hello").textContent = reason || "Enter your dashboard password. This device will remember it.";
   $("problem").textContent = "";
   $("password").value = "";
+  arrived = false;
   show("signin");
 }
 
@@ -722,7 +940,7 @@ function setPull(distance, state, text) {
 
 addEventListener("touchstart", event => {
   const touch = event.touches[0];
-  start = data && !refreshing && event.touches.length === 1 && scrollY <= 0 && !$("settings").open
+  start = data && !refreshing && event.touches.length === 1 && scrollY <= 0 && !document.querySelector("dialog[open]")
     ? { x: touch.clientX, y: touch.clientY, ours: false } : null;
   pulled = 0;
 }, { passive: true });
@@ -766,13 +984,9 @@ $("reveal").addEventListener("click", () => {
 });
 $("refresh").addEventListener("click", () => refresh(true));
 $("gear").addEventListener("click", openSettings);
-$("close").addEventListener("click", () => $("settings").close());
-$("settings").addEventListener("click", event => {   // a tap outside closes it
-  const box = $("settings").getBoundingClientRect();
-  if (event.target === $("settings") && (event.clientY < box.top || event.clientY > box.bottom
-      || event.clientX < box.left || event.clientX > box.right)) $("settings").close();
-});
-$("copy").addEventListener("click", () => copy(data.topic, $("channel")));
+$("close").addEventListener("click", () => closePanel($("settings")));
+document.querySelectorAll("dialog").forEach(letItSlide);
+$("copy").addEventListener("click", () => copy(data.topic, $("channel"), $("copy")));
 $("again").addEventListener("click", () => {
   phone = "setup";
   $("notice").dataset.kind = "";   // start over, even if the steps are already showing
@@ -783,6 +997,8 @@ $("again").addEventListener("click", () => {
 $("lock").addEventListener("click", () => lock());
 if (runPage) $("run").href = runPage;
 for (const link of document.querySelectorAll("a.repo")) if (repo) link.href = repo;
+
+addEventListener("resize", fitSky);
 
 let shownDay = "";
 function keepCurrent() {
