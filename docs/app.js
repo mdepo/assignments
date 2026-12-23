@@ -21,6 +21,9 @@ let items = [];
 let done = {};           // what you checked off: id -> when, in seconds. Only on this device.
 let filter = null;       // class code, or null for all
 let offline = false;
+let relocked = false;    // the password was changed on GitHub, so this device can't open newer lists
+let stamp = 0;           // when GitHub saved the list we have
+let asking = false;      // the password screen is open on purpose, so leave it there
 let lastLoad = 0;
 let arrived = false;     // the list has made its entrance
 let phone = "";          // "setup" when asked for in Settings, "connected" once the test arrived
@@ -156,6 +159,13 @@ function toText(buffer) {
   return btoa(text);
 }
 
+/** Phones add capital letters, spaces and curly quotes on their own, so none of those count.
+ *  The script on GitHub tidies the password in exactly the same way. */
+function tidy(password) {
+  return password.normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"')
+    .replace(/[-\u2013\u2014]+/g, "-").replace(/\s+/g, "").toLowerCase();
+}
+
 async function keyBits(password, sealed) {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   return crypto.subtle.deriveBits(
@@ -166,6 +176,7 @@ const makeKey = bits => crypto.subtle.importKey("raw", bits, "AES-GCM", false, [
 async function unseal(withKey, iv, body) {
   return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, withKey, body)));
 }
+
 async function download() {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 15000);
@@ -181,6 +192,8 @@ async function openWith(withKey, sealed) {
   const list = await unseal(withKey, toBytes(sealed.iv), toBytes(sealed.data));
   key = withKey;
   salt = sealed.salt;
+  stamp = Date.parse(sealed.at) || 0;
+  relocked = false;
   data = list;
   store.set("copy", sealed);
   takeIn();
@@ -188,8 +201,12 @@ async function openWith(withKey, sealed) {
 
 /** Unlock with a password and remember it. Returns false if the password is wrong. */
 async function openWithPassword(password, sealed) {
-  const bits = await keyBits(password, sealed);
-  try { await openWith(await makeKey(bits), sealed); } catch { return false; }
+  let bits = await keyBits(tidy(password), sealed);
+  try { await openWith(await makeKey(bits), sealed); } catch {
+    if (tidy(password) === password) return false;
+    bits = await keyBits(password, sealed);   // lists from before capital letters stopped counting
+    try { await openWith(await makeKey(bits), sealed); } catch { return false; }
+  }
   if (sealed.v >= 2) {
     // The key works for every later list, so the password itself is not kept.
     store.set("key", { salt: sealed.salt, bits: toText(bits) });
@@ -239,7 +256,7 @@ let refreshing = null;
 function refresh(tell) {
   refreshing = refreshing || loadNewest().finally(() => { refreshing = null; });
   return refreshing.then(result => {
-    if (!tell || !data) return;
+    if (!tell || !data || result === "relocked") return;   // the notice says it
     if (result === "offline") toast("Couldn't refresh. Check your connection.");
     else toast(`${result === "new" ? "Updated" : "Up to date"}. Canvas was checked ${ago(checkedAt())}.`);
   });
@@ -251,11 +268,12 @@ async function loadNewest() {
   const longEnoughToSee = pause(500);
   try {
     const sealed = await download();
-    if (sealed.salt === salt) {
+    if (Date.parse(sealed.at) < stamp) {
+      // The website is still catching up. Ours is newer.
+    } else if (sealed.salt === salt) {
       await openWith(key, sealed);
     } else if (!(first.read("canvasDashPw") && await openWithPassword(first.read("canvasDashPw"), sealed))) {
-      lock("Your password was changed. Enter the new one.");
-      return "locked";
+      relocked = true;   // keep showing the list we can open, and offer to enter the new password
     }
     offline = false;
     lastLoad = Date.now();
@@ -268,6 +286,7 @@ async function loadNewest() {
   }
   render();
   if (offline) return "offline";
+  if (relocked) return "relocked";
   return data.updated === before ? "same" : "new";
 }
 
@@ -280,7 +299,7 @@ function show(view) {
 }
 
 function render() {
-  if (!data) return;
+  if (!data || asking) return;
   show("app");
   $("list").classList.toggle("arrive", !arrived);
   arrived = true;
@@ -722,17 +741,25 @@ function drawNotice() {
   const quiet = Date.now() - checkedAt() > 1.5 * DAY;
   const canvasDown = quiet && Date.parse(data.updated) - checkedAt() > DAY;
   const connected = data.connected || store.get("phone") === data.topic;
-  const kind = phone || (canvasDown ? "canvas" : quiet && !offline ? "quiet"
+  const kind = phone || (relocked ? "relocked" : canvasDown ? "canvas" : quiet && !offline ? "quiet"
     : data.topic && !connected && !(store.get("later", 0) > Date.now()) ? "setup"
     : iphone && !fullScreen && data.topic && !store.get("home") ? "home" : "");
   const box = $("notice");
   if (box.dataset.kind === kind) return;   // leave a half-finished setup alone
   box.dataset.kind = kind;
-  const make = { setup: setupCard, connected: connectedCard, canvas: canvasCard, quiet: quietCard, home: homeCard }[kind];
+  const make = { relocked: relockedCard, setup: setupCard, connected: connectedCard, canvas: canvasCard, quiet: quietCard, home: homeCard }[kind];
   box.replaceChildren(make ? make() : "");
 }
 
 const card = (look, ...children) => h("section", { class: "note " + look }, children);
+
+function relockedCard() {
+  return card("mark", h("h2", null, "Your password was changed"),
+    h("p", null, "This is the last list this device could open. Enter the new password to keep it up to date."),
+    h("div", { class: "row" }, h("button", {
+      type: "button", class: "btn", id: "enter-new", onclick: () => askPassword("Enter your new password. This device will remember it."),
+    }, "Enter the new password")));
+}
 
 function canvasCard() {
   return card("", h("h2", null, "Canvas isn't answering"),
@@ -880,49 +907,90 @@ function openSettings() {
   $("settings").showModal();
 }
 
+/** What went wrong with the password, and what the page is doing about it. */
+function say(problem, busy) {
+  $("problem").replaceChildren(...[problem, busy && h("span", null, icon("refresh"), h("b", null, busy))].filter(Boolean));
+  fitSky();   // the message makes room for itself
+}
+
+/** Show the password screen. While there is still a list to go back to, it says so. */
+function askPassword(reason) {
+  $("hello").textContent = reason || "Enter your dashboard password. This device will remember it.";
+  say();
+  $("password").value = "";
+  $("back").hidden = !data;
+  asking = true;
+  attempt++;
+  show("signin");
+  scrollTo(0, 0);
+}
+
 function lock(reason) {
   store.drop("key");
   store.drop("copy");
   first.drop("canvasDashPw");
   key = data = null;
   salt = phone = "";
+  stamp = 0;
+  relocked = arrived = false;
   for (const panel of document.querySelectorAll("dialog[open]")) panel.close();
   $("notice").dataset.kind = "";
   $("notice").replaceChildren();
-  $("hello").textContent = reason || "Enter your dashboard password. This device will remember it.";
-  $("problem").textContent = "";
-  $("password").value = "";
-  arrived = false;
-  show("signin");
+  askPassword(reason);
 }
+
+let attempt = 0;   // a new try makes an older one give up
 
 async function signIn(event) {
   event.preventDefault();
-  const button = $("enter");
+  const button = $("enter"), typed = $("password").value;
   if (button.disabled) return;
+  const mine = ++attempt;
   button.disabled = true;
   button.textContent = "Opening\u2026";
-  $("problem").textContent = "";
+  say();
   try {
-    if (await openWithPassword($("password").value, await download())) {
-      $("password").value = "";
-      $("password").blur();
-      offline = false;
-      lastLoad = Date.now();
-      render();
-      scrollTo(0, 0);
-    } else {
-      $("problem").textContent = "That password didn't work. Try again.";
-      $("password").select();
-    }
+    const sealed = await download();
+    if (await openWithPassword(typed, sealed)) return welcome();
+    say("That password doesn't open your list.",
+      "Just changed it? Leave this page open. It opens by itself when GitHub is done, usually within 2 minutes.");
+    $("password").select();
+    keepTrying(typed, sealed.iv, mine);
   } catch (error) {
-    $("problem").textContent = error.status === 404
-      ? "Your list isn't ready yet. On GitHub, run Canvas reminders once, then try again."
-      : "Can't reach your list. Check your connection and try again.";
+    say(error.status === 404 ? "Your list isn't ready yet. On GitHub, run Canvas reminders once, then try again."
+      : "Can't reach your list. Check your connection and try again.");
   } finally {
     button.disabled = false;
     button.textContent = "Open my list";
   }
+}
+
+function welcome() {
+  attempt++;
+  asking = false;
+  $("password").value = "";
+  $("password").blur();
+  offline = false;
+  lastLoad = Date.now();
+  render();
+  scrollTo(0, 0);
+}
+
+/** A new password works once GitHub has saved the list with it. Watch for that for 5 minutes. */
+async function keepTrying(typed, seen, mine) {
+  const end = Date.now() + 5 * 6e4;
+  const stopped = () => mine !== attempt || $("signin").hidden;
+  do {
+    await pause(6000);
+    if (stopped()) return;
+    try {
+      const sealed = await download();
+      if (sealed.iv === seen || stopped()) continue;
+      seen = sealed.iv;
+      if (await openWithPassword(typed, sealed)) return welcome();
+    } catch { /* no connection: try again */ }
+  } while (Date.now() < end);
+  if (!stopped()) say("It still doesn't open. Check the password, or make a new one with the steps below.");
 }
 
 /* ---------- Pull down to refresh ---------- */
@@ -975,6 +1043,7 @@ addEventListener("touchcancel", () => { pulled = 0; endPull(); });
 /* ---------- Buttons and timing ---------- */
 
 $("form").addEventListener("submit", signIn);
+document.querySelector("#signin details").addEventListener("toggle", fitSky);
 $("reveal").addEventListener("click", () => {
   const hidden = $("password").type === "password";
   $("password").type = hidden ? "text" : "password";
@@ -995,8 +1064,9 @@ $("again").addEventListener("click", () => {
   scrollTo(0, 0);
 });
 $("lock").addEventListener("click", () => lock());
+$("back").addEventListener("click", () => { attempt++; asking = false; render(); });
 if (runPage) $("run").href = runPage;
-for (const link of document.querySelectorAll("a.repo")) if (repo) link.href = repo;
+for (const link of document.querySelectorAll("a[data-page]")) if (repo) link.href = repo + link.dataset.page;
 
 addEventListener("resize", fitSky);
 
@@ -1044,7 +1114,7 @@ async function begin() {
     shownDay = today();
   } catch {
     show("signin");
-    $("problem").textContent = "Can't reach your list. Check your connection and try again.";
+    say("Can't reach your list. Check your connection and try again.");
   }
 }
 begin();

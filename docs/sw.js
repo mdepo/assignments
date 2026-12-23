@@ -1,7 +1,7 @@
 // Lets the dashboard open without a signal. The newest version always wins when there is one.
 // When app.css or app.js changes, raise the number here and in index.html.
-const CACHE = "assignments-3";
-const SHELL = ["./", "app.css?v=3", "app.js?v=3", "icon.svg", "manifest.webmanifest"];
+const CACHE = "assignments-4";
+const SHELL = ["./", "app.css?v=4", "app.js?v=4", "icon.svg", "manifest.webmanifest"];
 
 self.addEventListener("install", event => {
   self.skipWaiting();
