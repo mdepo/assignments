@@ -30,6 +30,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -403,6 +404,16 @@ def private_name(purpose):
 
 # ---------- The encrypted dashboard file ----------
 
+def tidy_password(text):
+    """Phones add capital letters, spaces and curly quotes on their own, so none of those count.
+    The dashboard tidies what you type in exactly the same way."""
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub("[\u2018\u2019]", "'", text)
+    text = re.sub("[\u201c\u201d]", '"', text)
+    text = re.sub("[-\u2013\u2014]+", "-", text)
+    return "".join(text.split()).lower()
+
+
 def derive_key(password, salt, iterations):
     return PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
                       iterations=iterations).derive(password.encode("utf-8"))
@@ -433,7 +444,7 @@ def open_file(password):
 def save_file(data, key, salt):
     iv = os.urandom(12)
     plain = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    sealed = {"v": 2, "iter": ITERATIONS, "salt": b64(salt), "iv": b64(iv),
+    sealed = {"v": 2, "at": data["updated"], "iter": ITERATIONS, "salt": b64(salt), "iv": b64(iv),
               "data": b64(AESGCM(key).encrypt(iv, plain, None))}
     os.makedirs(os.path.dirname(DATA_FILE), exist_ok=True)
     with open(DATA_FILE + ".tmp", "w", encoding="utf-8") as file:
@@ -461,12 +472,17 @@ def note_changes(items, last, now):
 # ---------- One run ----------
 
 def run(now):
-    password = os.environ.get("DASHBOARD_PASSWORD", "")
+    as_typed = os.environ.get("DASHBOARD_PASSWORD", "")
+    password = tidy_password(as_typed)
     if not password or not (feed_link() or os.environ.get("ICS_FILE")):
         sys.exit("Add CANVAS_ICS_URL and DASHBOARD_PASSWORD under "
                  "Settings > Secrets and variables > Actions.")
     link = os.environ.get("DASHBOARD_URL", "")
     last, key, salt = open_file(password)
+    if not last and as_typed != password:
+        last = open_file(as_typed)[0]  # locked by an earlier version of this script
+    if not last and os.path.exists(DATA_FILE):
+        print("The password is new, so each device will ask for it once.")
 
     # 1. Canvas. If it is down, keep using the last list we got.
     checked, stale_since = now, None
