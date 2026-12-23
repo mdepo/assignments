@@ -8,8 +8,8 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
-<meta name="theme-color" content="#2340d9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#24369f" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -18,8 +18,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <!-- When app.css or app.js changes, raise the number here and in sw.js. -->
-<link rel="stylesheet" href="app.css?v=2">
-<script src="app.js?v=2" defer></script>
+<link rel="stylesheet" href="app.css?v=3">
+<script src="app.js?v=3" defer></script>
 </head>
 <body>
 
@@ -28,8 +28,15 @@
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.8"/><circle cx="8" cy="17" r="2.8"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10.5h16M8.5 3v4M15.5 3v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/></symbol>
+  <symbol id="i-class" viewBox="0 0 24 24"><path d="M12 5L2.8 9.6 12 14.2l9.2-4.6z"/><path d="M6.5 11.8v4.4c3 2.6 8 2.6 11 0v-4.4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10.5a6 6 0 0 1 12 0c0 4.5 1.8 5.5 1.8 5.5H4.2S6 15 6 10.5z"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.8v.1"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.8"/><path d="M12 8v5.5M9.4 10.8h5.2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.6"/><path d="M8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7"/></symbol>
 </svg>
 
 <noscript>This page needs JavaScript to open your list.</noscript>
@@ -37,8 +44,8 @@
 
 <!-- Password screen -->
 <section id="signin" hidden>
-  <form class="wrap" id="form">
-    <img src="icon-192.png" alt="" width="84" height="84">
+  <div class="sky" aria-hidden="true"><svg class="scene"></svg><div class="view"></div></div>
+  <form id="form">
     <h1>My assignments</h1>
     <p id="hello">Enter your dashboard password. This device will remember it.</p>
     <input type="text" name="username" value="assignments" autocomplete="username" hidden>
@@ -63,96 +70,66 @@
 
 <!-- The list -->
 <div id="app" hidden>
-  <header class="band">
-    <div id="pull" aria-hidden="true"><svg class="icon"><use href="#i-down"/></svg><span>Pull to refresh</span></div>
-    <div class="wrap">
-      <div class="bar">
-        <p id="date"></p>
-        <button type="button" id="refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
-        <button type="button" id="gear" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
-      </div>
-      <div class="cols">
-        <div>
-          <h1 id="headline"></h1>
-          <p id="next"></p>
-        </div>
-        <div id="week" role="group" aria-label="The next 7 days"></div>
-      </div>
+  <div id="pull" aria-hidden="true"><svg class="icon"><use href="#i-down"/></svg><span>Pull to refresh</span></div>
+  <header class="sky" id="sky">
+    <svg class="scene" aria-hidden="true"></svg>
+    <div class="bar">
+      <p id="date"></p>
+      <button type="button" id="refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+      <button type="button" id="gear" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
     </div>
+    <h1 id="headline"></h1>
+    <p id="next"></p>
+    <div class="view"></div>
+    <div id="week" role="group" aria-label="The next 7 days"></div>
   </header>
-  <div id="notice"></div>
-  <main class="wrap">
+  <main>
+    <div id="notice"></div>
     <div id="classes" role="group" aria-label="Show one class" hidden></div>
     <div id="list"></div>
     <p id="foot"></p>
   </main>
 </div>
 
+<!-- One assignment -->
+<dialog id="detail" aria-labelledby="detail-title"></dialog>
+
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="top">
     <h2 id="settings-title">Settings</h2>
-    <button type="button" id="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <button type="button" class="round" id="close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <section id="set-reminder">
-    <h3>Daily reminder</h3>
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg>Daily reminder</h3>
     <p id="when"></p>
     <div class="copy"><code id="channel"></code><button type="button" class="btn quiet" id="copy">Copy</button></div>
     <p>This is your private channel in the ntfy app. Anyone who has the name can read your reminders, so keep it to yourself.</p>
     <div class="row"><button type="button" class="btn quiet" id="again">Set up or test a phone</button></div>
   </section>
   <section>
-    <h3>Canvas</h3>
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Canvas</h3>
     <p id="checked"></p>
     <p>New work shows up on its own, usually within a few hours. In a hurry? Open the check page, tap Run workflow, then the green button. Wait a minute, then refresh here.</p>
     <div class="row"><a class="btn quiet" id="run" target="_blank" rel="noopener">Open the check page</a></div>
   </section>
   <section>
-    <h3>Good to know</h3>
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Good to know</h3>
     <p>Canvas doesn't share what you've submitted, so check things off here yourself.</p>
     <p>Checkmarks stay on this device. The reminder can't see them, so it lists everything due that day.</p>
     <p>If something is due by <span id="early"></span>, you're told the morning before.</p>
   </section>
   <section id="set-home">
-    <h3>Put this on your Home Screen</h3>
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Put this on your Home Screen</h3>
     <p id="how"></p>
   </section>
   <section>
-    <h3>Lock this device</h3>
+    <h3><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Lock this device</h3>
     <p>The next person to open this page here will need the password. Your list and checkmarks are kept.</p>
     <div class="row"><button type="button" class="btn quiet" id="lock">Lock</button></div>
   </section>
 </dialog>
 
 <div id="toast" role="status"></div>
-
-<template id="empty">
-  <div class="empty">
-    <svg viewBox="0 0 340 208" aria-hidden="true">
-      <path d="M30 182h274l-26 18H58z" fill="var(--line)"/>
-      <path d="M36 38q0-8 8-8h252q8 0 8 8v138q0 8-8 8H44q-8 0-8-8z" fill="var(--field-deep)"/>
-      <path d="M46 40c40-9 92-8 124 8v128c-32-15-84-16-124-7z" fill="#fff"/>
-      <path d="M294 40c-40-9-92-8-124 8v128c32-15 84-16 124-7z" fill="#ecebe4"/>
-      <path d="M170 48v128" stroke="#cfcdc2" stroke-width="3"/>
-      <g fill="none" stroke-linecap="round">
-        <path d="M86 98c18-2 38-1 58 5" stroke="#ffe04a" stroke-width="18"/>
-        <path d="M86 66c20-2 44-1 60 5M86 98c18-2 38-1 58 5M86 130c16-2 30-1 44 2" stroke="#b9bdcb" stroke-width="6"/>
-      </g>
-      <g fill="#2340d9"><circle cx="66" cy="68" r="9"/><circle cx="66" cy="100" r="9"/><circle cx="66" cy="132" r="9"/></g>
-      <path d="M62 68l3 3 6-6M62 100l3 3 6-6M62 132l3 3 6-6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M200 100l22 23 44-52" fill="none" stroke="#2340d9" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-      <g transform="rotate(-24 250 168)">
-        <path d="M196 163l-15 5 15 7z" fill="#e2bd1c"/>
-        <path d="M194 158h12v20h-12z" fill="#14161f"/>
-        <path d="M206 156h74v24h-74z" fill="#ffe04a"/>
-        <path d="M206 169h74v11h-74z" fill="#e2bd1c"/>
-        <path d="M280 153h40q6 0 6 6v18q0 6-6 6h-40z" fill="#14161f"/>
-        <path d="M284 157h34q4 0 4 4v3h-38z" fill="#3a3e52"/>
-      </g>
-    </svg>
-    <h2>You're all caught up</h2>
-    <p>When a professor posts something new on Canvas, it appears here on its own.</p>
-  </div>
-</template>
 
 </body>
 </html>
