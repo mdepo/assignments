@@ -138,7 +138,7 @@ class Base(unittest.TestCase):
         return self.data()
 
     def data(self):
-        return app.open_file("correct horse")[0]
+        return app.open_file("correcthorse")[0]  # the script tidies "correct horse" to this
 
     def send_phone_test(self, at):
         """What "Send test notification" in the ntfy app does. The app gives it no sequence ID."""
@@ -430,9 +430,38 @@ class Privacy(Base):
         second = json.loads(text)
         self.assertEqual(first["salt"], second["salt"])  # the dashboard keeps working without a new sign-in
         self.assertNotEqual(first["iv"], second["iv"])
+        self.assertEqual(second["at"], "2026-12-10T12:00:00-05:00")  # lets the dashboard ignore an older copy
+        self.assertEqual(sorted(second), ["at", "data", "iter", "iv", "salt", "v"])
         for private in ("Secret", "essay", "hw-", "school.example"):
             self.assertNotIn(private, text)
         self.assertEqual(app.open_file("wrong")[0], {})
+
+    def test_password_forgives_what_a_phone_adds(self):
+        for typed, plain in [("Blue Horse ", "bluehorse"), ("blue\u00a0horse\r\n", "bluehorse"),
+                             ("Don\u2019t \u201cstop\u201d \u2014 now", "don't\"stop\"-now"), ("a--b", "a-b"),
+                             ("CAF\u00c9 \ufb01ve\u2026", "caf\u00e9five..."), ("x!7#Q", "x!7#q"), ("  ", "")]:
+            self.assertEqual(app.tidy_password(typed), plain)
+        self.write(("event-assignment-1", all_day(date(2026, 12, 12)), "Essay"))
+        salts = []
+        for typed in ("Blue horse lamp", "blue horse lamp ", "BLUE HORSE LAMP\n", "blue horse lamb"):
+            os.environ["DASHBOARD_PASSWORD"] = typed
+            app.run(et(2026, 12, 10, 8))
+            with open(app.DATA_FILE) as file:
+                salts.append(json.load(file)["salt"])
+        self.assertEqual(salts[0], salts[1])  # still the same password, so nobody has to sign in again
+        self.assertEqual(salts[0], salts[2])
+        self.assertNotEqual(salts[0], salts[3])
+
+    def test_a_lock_from_before_is_still_read(self):
+        self.write(("event-assignment-1", all_day(date(2026, 12, 20)), "Essay"))
+        self.run_at(et(2026, 12, 10, 8))
+        self.send_phone_test(et(2026, 12, 10, 9))
+        data, salt = self.run_at(et(2026, 12, 10, 10)), os.urandom(16)
+        os.environ["DASHBOARD_PASSWORD"] = "Blue Horse"
+        app.save_file(data, app.derive_key("Blue Horse", salt, app.ITERATIONS), salt)  # exactly as typed
+        self.ntfy.advance(et(2026, 12, 12, 8))
+        app.run(et(2026, 12, 12, 8))
+        self.assertTrue(app.open_file("bluehorse")[0]["connected"])  # nothing was forgotten
 
     def test_channel_is_private_and_survives_a_new_password_or_feed_link(self):
         self.write()
@@ -442,7 +471,7 @@ class Privacy(Base):
         self.assertEqual(self.run_at(et(2026, 12, 10, 12))["topic"], first["topic"])
         os.environ.update(self.env, DASHBOARD_PASSWORD="another one")
         app.run(et(2026, 12, 10, 16))
-        self.assertEqual(app.open_file("another one")[0]["topic"], first["topic"])
+        self.assertEqual(app.open_file("anotherone")[0]["topic"], first["topic"])
 
     def test_own_channel_name_is_respected(self):
         self.write()
