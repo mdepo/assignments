@@ -1,59 +1,74 @@
-# Canvas Assignment Reminders (Lynn University)
+# My assignments
 
-Every day at 9 AM Eastern, this:
-1. Reads your Canvas calendar feed
-2. Sends a push notification to your phone listing assignments **due today**
-3. Updates a password-protected dashboard website showing today and the next 2 weeks
+Reads a Canvas calendar and turns it into two things:
 
-Everything runs free on GitHub. Your computer doesn't need to be on.
+- **A dashboard** with what's due today, this week and later: https://mdepo.github.io/assignments/
+- **A 9 AM reminder** on your phone with what's due that day
 
----
+It runs on GitHub for free. Your computer doesn't need to be on.
 
-## Setup (about 15 minutes)
+## Everyday use
 
-### Step 1: Get your Canvas calendar feed link
-1. Log in to Canvas and click **Calendar** in the left sidebar.
-2. At the bottom right, click **Calendar Feed**.
-3. Copy the link. Treat it like a password, because anyone with it can see your calendar.
+- **Check things off** on the dashboard when you finish them. Canvas doesn't share what you've submitted, so this is your own list. Checkmarks stay on the device you made them on.
+- **The reminder** lists everything due that day. It can't see your checkmarks.
+- **Tap an assignment** for its details and a button that opens it in Canvas.
+- **Pull down** to refresh.
+- Anything due by 10 AM is announced the morning before, because that day's 9 AM reminder would be too late.
+- When nothing is coming up, for example on winter break, there are no reminders. They start again on their own.
 
-### Step 2: Install ntfy on your phone
-1. Install **ntfy** from the App Store or Google Play.
-2. Tap **+** (Subscribe to topic) and enter your topic name: `lynn-hw-94e0f408eebd`
-   (Any hard-to-guess name works, because anyone who knows the topic name can read it.)
-3. Allow notifications when asked.
+## Set up your phone
 
-### Step 3: Create the GitHub repository
-1. Sign up or log in at github.com.
-2. Click **+ → New repository**. Name it `assignments`, choose **Public** (free GitHub Pages needs a public repo; your data is encrypted), and click **Create repository**.
-3. On the new repo page, click **uploading an existing file**.
-4. Drag in **everything inside this folder**, including the hidden `.github` folder.
-   On a Mac, press **Cmd + Shift + .** in Finder to show hidden files.
-5. Click **Commit changes**.
-6. Check that `.github/workflows/daily.yml` appears in the repo. If it's missing, click **Add file → Create new file**, name it `.github/workflows/daily.yml`, paste in that file's contents, and commit.
+1. Install the free **ntfy** app ([iPhone](https://apps.apple.com/us/app/ntfy/id1625396347), [Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy)).
+2. Open the dashboard and follow the 3 steps in the yellow box. To see them again, open Settings there and tap **Set up or test a phone**.
+3. Put the dashboard on your Home Screen: in Safari, tap **Share**, then **Add to Home Screen**. Open it from there each time, so your checkmarks stay together.
 
-### Step 4: Add your secrets
-In the repo, go to **Settings → Secrets and variables → Actions → New repository secret** and add these 3:
+## New work isn't showing up
 
-| Name | Value |
+Canvas is checked about 4 times a day, and GitHub often runs late. To check right now:
+
+1. Open [Actions > Canvas reminders](../../actions/workflows/daily.yml).
+2. Tap **Run workflow**, then the green **Run workflow** button.
+3. Wait a minute, then pull down on the dashboard.
+
+## If Canvas stops answering
+
+Your calendar link has probably changed.
+
+1. In Canvas, open **Calendar**, then **Calendar Feed**, and copy the link.
+2. On GitHub, open [Settings > Secrets and variables > Actions](../../settings/secrets/actions).
+3. Next to `CANVAS_ICS_URL`, tap the pencil, paste the link and save.
+4. Check Canvas right now with the steps above.
+
+## Change the password
+
+1. Open [Settings > Secrets and variables > Actions](../../settings/secrets/actions).
+2. Next to `DASHBOARD_PASSWORD`, tap the pencil, type a new password and save.
+3. Check Canvas right now with the steps above. Each device then asks for the new password.
+
+Anyone can download the encrypted list, so the password is what protects it. Use a long one, such as four random words.
+
+## Change the reminder time
+
+Edit `NOTIFY_HOUR` in [.github/workflows/daily.yml](.github/workflows/daily.yml). It takes an hour from 0 to 23, Eastern time.
+
+## What is private
+
+| | Who can see it |
 |---|---|
-| `CANVAS_ICS_URL` | the Calendar Feed link from Step 1 |
-| `NTFY_TOPIC` | `lynn-hw-94e0f408eebd` |
-| `DASHBOARD_PASSWORD` | a password you make up for the website |
+| Your list on the dashboard | Only someone with the password. The saved file is encrypted. |
+| Your reminders | Anyone who knows your ntfy channel name. It's random, and the dashboard shows it only to you. |
+| Your checkmarks | Only the device you made them on. They're never sent anywhere. |
+| Your Canvas link and password | Nobody. They're stored as GitHub secrets. |
 
-### Step 5: Turn on the website
-**Settings → Pages →** Source: **Deploy from a branch**, Branch: **main**, Folder: **/docs**, then **Save**.
-Your dashboard will be at `https://YOUR-GITHUB-USERNAME.github.io/assignments/`
+Never put the Canvas link or the channel name in a file here. This repository is public.
 
-### Step 6: Test it
-**Actions** tab → **Canvas reminders** → **Run workflow** → **Run workflow**.
-Within about a minute your phone should get a notification. After 1–2 minutes the dashboard will load. Open it and enter your password.
+## How it works
 
-Tip: on your phone, open the dashboard in Safari and choose **Share → Add to Home Screen** to make it work like an app.
+| File | What it does |
+|---|---|
+| `fetch_assignments.py` | Reads Canvas, hands the next 3 mornings' reminders to ntfy, saves the encrypted list |
+| `.github/workflows/daily.yml` | Tells GitHub when to run it |
+| `docs/` | The dashboard. The password is only used on your device. |
+| `tests/` | Checks for the script. Run them with `python -m unittest discover tests` |
 
----
-
-## Good to know
-- **The feed doesn't know what you've submitted.** Canvas's calendar feed has due dates but not submission status. Use the checkboxes on the dashboard to mark items done (they're saved on that device).
-- **GitHub's timer can run late,** sometimes 5–30 minutes past 9:00 on busy days.
-- **If you don't touch the repo for 60 days,** GitHub may pause the schedule. If that happens, re-enable it from the Actions tab.
-- **To change the time,** edit `NOTIFY_HOUR` (default `9`) and the `cron` lines in `.github/workflows/daily.yml`.
+ntfy delivers each reminder at 9:00 AM sharp, however late GitHub runs. Each run replaces the reminders that are still waiting, so changes in Canvas get in.
